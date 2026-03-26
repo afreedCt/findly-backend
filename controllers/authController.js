@@ -51,7 +51,7 @@ export const registerController = async (req, res) => {
   } catch (error) {
     res
       .status(401)
-      .json({ success: false, message: "error to register user", err: error });
+      .json({ success: false, message: "error to register user", err: error.message });
   }
 };
 
