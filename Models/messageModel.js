@@ -17,6 +17,8 @@ const messageSchema = new mongoose.Schema({
     ref: "Post",
     default: null
   },
+  conversationId: { type: mongoose.Schema.Types.ObjectId, ref: "conversations", default: null },
+  clientMessageId: { type: String, maxlength: 110 },
   type: {
     type: String,
     enum: ["claimUpdate", "report", "system", "chat"],
@@ -49,6 +51,7 @@ const messageSchema = new mongoose.Schema({
     default:null
   }
 },{timestamps:true});
+messageSchema.index({ clientMessageId: 1 }, { unique: true, sparse: true });
 
 const MESSAGE = mongoose.model("messages", messageSchema);
 export default MESSAGE;

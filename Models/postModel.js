@@ -23,9 +23,24 @@ const postSchema = new mongoose.Schema(
       type: String,
       enum: ["found", "lost"],
     },
-    category: { type: String, enum: ["Electronics", "Documents", "Accessories", "Wallets and bags", "Clothing", "Keys", "Pets", "Vehicles", "Other"], default: "Other" },
+    category: {
+      type: String,
+      enum: [
+        "Electronics",
+        "Documents",
+        "Accessories",
+        "Wallets and bags",
+        "Clothing",
+        "Keys",
+        "Pets",
+        "Vehicles",
+        "Other",
+      ],
+      default: "Other",
+    },
     venue: { type: String, maxlength: 160 },
     area: { type: String, maxlength: 160 },
+    timeRange: { type: String, maxlength: 100 },
     characteristics: { type: String, maxlength: 2000, select: false },
     postImage: {
       type: String,
@@ -41,9 +56,15 @@ const postSchema = new mongoose.Schema(
       ref: USER,
       // required:true
     },
+    activeClaimId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "claims",
+      default: null,
+      index: true,
+    },
   },
-  { timestamps: true }
-); 
+  { timestamps: true },
+);
 postSchema.index({ type: 1, status: 1, category: 1, createdAt: -1 });
 postSchema.index({ location: 1, type: 1, status: 1 });
 
