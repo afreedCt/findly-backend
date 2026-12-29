@@ -42,6 +42,8 @@ const userSchema = mongoose.Schema(
   { timestamps: true }
 );
 
+userSchema.set("toJSON", { transform: (doc, ret) => { delete ret.password; delete ret.__v; return ret; } });
+
 const USER = mongoose.model("users", userSchema);
 
 export default USER

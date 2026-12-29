@@ -3,9 +3,22 @@ import POST from "../Models/postModel.js";
 import REPORT from "../Models/reportModel.js";
 
 export const addPostController = async (req, res) => {
-  const { title, description, location, type, date } = req.body;
+  const {
+    title,
+    description,
+    location,
+    type,
+    date,
+    category,
+    venue,
+    area,
+    characteristics,
+  } = req.body;
   const userId = req.userId;
-  const image = req.file.filename;
+  if (!req.file)
+    return res
+      .status(422)
+      .json({ success: false, message: "An image is required" });
   try {
     const post = await POST.create({
       title,
@@ -13,13 +26,21 @@ export const addPostController = async (req, res) => {
       location,
       type,
       postedBy: userId,
-      postImage: image,
+      postImage: req.file.filename,
       date,
+      category,
+      venue,
+      area,
+      characteristics,
     });
 
     res
       .status(201)
-      .json({ success: true, message: "successfully created post", post });
+      .json({
+        success: true,
+        message: "successfully created post",
+        post: { ...post.toObject(), characteristics: undefined },
+      });
   } catch (error) {
     console.log("first", error);
     res
@@ -30,9 +51,20 @@ export const addPostController = async (req, res) => {
 
 export const getAllPostsController = async (req, res) => {
   try {
-    const {search}=req.query
-    // const posts = await POST.find();
-    const posts = await POST.find({location:{$regex:search,$options:"i"}}).populate("postedBy");
+    const { search = "", type, category, page = 1, limit = 24 } = req.query;
+    const safeSearch = String(search)
+      .slice(0, 100)
+      .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const filter = { status: { $ne: "removed" } };
+    if (safeSearch) filter.location = { $regex: safeSearch, $options: "i" };
+    if (["lost", "found"].includes(type)) filter.type = type;
+    if (category) filter.category = category;
+    const posts = await POST.find(filter)
+      .select("-characteristics")
+      .populate({ path: "postedBy", select: "username profilePic" })
+      .sort({ createdAt: -1 })
+      .skip((Math.max(1, Number(page)) - 1) * Math.min(50, Number(limit) || 24))
+      .limit(Math.min(50, Number(limit) || 24));
     res.status(201).json({
       success: true,
       message: "successfully geting all messages",
@@ -48,16 +80,52 @@ export const getAllPostsController = async (req, res) => {
 export const updatePostController = async (req, res) => {
   try {
     const { id } = req.params;
-    const { title, description, location, type, date, postImage } = req.body;
+    const {
+      title,
+      description,
+      location,
+      type,
+      date,
+      postImage,
+      category,
+      venue,
+      area,
+      characteristics,
+    } = req.body;
 
     const image = req.file ? req.file.filename : postImage;
     const userId = req.userId;
 
+    const existing = await POST.findById(id).select("postedBy status");
+    if (!existing)
+      return res
+        .status(404)
+        .json({ success: false, message: "Post not found" });
+    if (
+      String(existing.postedBy) !== String(userId) &&
+      req.user?.role !== "admin"
+    )
+      return res.status(403).json({ success: false, message: "Forbidden" });
+    if (existing.status !== "active")
+      return res
+        .status(409)
+        .json({ success: false, message: "Only active posts can be edited" });
     const updatedPost = await POST.findByIdAndUpdate(
-      { _id: id },
-      { title, description, location, type, date, postImage: image },
-      { new: true }
-    );
+      id,
+      {
+        title,
+        description,
+        location,
+        type,
+        date,
+        postImage: image,
+        category,
+        venue,
+        area,
+        characteristics,
+      },
+      { new: true, runValidators: true },
+    ).select("-characteristics");
     res.status(201).json({
       success: true,
       message: "post updated successfully",
@@ -73,10 +141,28 @@ export const updatePostController = async (req, res) => {
 export const deletePostController = async (req, res) => {
   const { id } = req.params;
   try {
-    const deletedPost = await POST.findByIdAndUpdate(
-      { _id: id },
+    const post = await POST.findById(id).select("postedBy status");
+    if (!post)
+      return res
+        .status(404)
+        .json({ success: false, message: "Post not found" });
+    if (
+      String(post.postedBy) !== String(req.userId) &&
+      req.user?.role !== "admin"
+    )
+      return res.status(403).json({ success: false, message: "Forbidden" });
+    if (post.status === "returned")
+      return res
+        .status(409)
+        .json({ success: false, message: "Returned posts cannot be removed" });
+    const deletedPost = await POST.findOneAndUpdate(
+      { _id: id, status: post.status },
       { status: "removed" },
-      { new: true }
+      { new: true },
+    );
+    await CLAIM.updateMany(
+      { postId: id, status: "pending" },
+      { $set: { status: "cancelled" } },
     );
     // const deletedPost = await POST.findByIdAndDelete({ _id: id });
     // const deletedClaims=await CLAIM.deleteMany({postId:id})
@@ -96,9 +182,12 @@ export const deletePostController = async (req, res) => {
 };
 
 export const guestPostsController = async (req, res) => {
-  const { limit } = req.query;
+  const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 4));
   try {
-    const posts = await POST.find().sort({ createdAt: -1 }).limit(limit);
+    const posts = await POST.find({ status: "active" })
+      .select("-characteristics")
+      .sort({ createdAt: -1 })
+      .limit(limit);
     res.status(201).json({
       success: true,
       message: "successfully geting guest page posts",
@@ -115,14 +204,29 @@ export const guestPostsController = async (req, res) => {
 
 export const restorePostController = async (req, res) => {
   const { id } = req.params;
-  const { status } = req.body;
+  if (req.body.status !== "active")
+    return res
+      .status(422)
+      .json({
+        success: false,
+        message: "Only restoration to active is supported",
+      });
 
   try {
-    const post = await POST.findByIdAndUpdate(
-      { _id: id },
-      { status },
-      { new: true }
+    if (req.user?.role !== "admin")
+      return res.status(403).json({ success: false, message: "Forbidden" });
+    const post = await POST.findOneAndUpdate(
+      { _id: id, status: "removed" },
+      { status: "active" },
+      { new: true },
     );
+    if (!post)
+      return res
+        .status(409)
+        .json({
+          success: false,
+          message: "Only removed posts can be restored",
+        });
     res.status(201).json({
       success: true,
       message: "successfully updated post status",
@@ -176,7 +280,11 @@ export const matchedPostController = async (req, res) => {
     });
     res
       .status(201)
-      .json({ success: true, message: "geting matched posts", matches:regexMatches });
+      .json({
+        success: true,
+        message: "geting matched posts",
+        matches: regexMatches,
+      });
     // return matches;
   } catch (error) {
     console.log("error to get matched posts : ", error.message);

@@ -23,12 +23,17 @@ const postSchema = new mongoose.Schema(
       type: String,
       enum: ["found", "lost"],
     },
+    category: { type: String, enum: ["Electronics", "Documents", "Accessories", "Wallets and bags", "Clothing", "Keys", "Pets", "Vehicles", "Other"], default: "Other" },
+    venue: { type: String, maxlength: 160 },
+    area: { type: String, maxlength: 160 },
+    characteristics: { type: String, maxlength: 2000, select: false },
     postImage: {
       type: String,
       required: true,
     },
     status: {
       type: String,
+      enum: ["active", "claimed", "returned", "removed"],
       default: "active",
     },
     postedBy: {
@@ -39,6 +44,8 @@ const postSchema = new mongoose.Schema(
   },
   { timestamps: true }
 ); 
+postSchema.index({ type: 1, status: 1, category: 1, createdAt: -1 });
+postSchema.index({ location: 1, type: 1, status: 1 });
 
 // postSchema.index(
 //   { title: "text", description: "text", location: "text" },

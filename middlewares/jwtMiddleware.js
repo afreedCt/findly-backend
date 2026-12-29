@@ -1,20 +1,54 @@
-import jwt from 'jsonwebtoken'
+import jwt from "jsonwebtoken";
+import USER from "../Models/userModel.js";
 
-const jwtMiddleware=(req,res,next)=>{
-    // console.log("inside jwtmiddleware");
+export const authenticateToken = async (req, res, next) => {
+  const authorization = req.get("authorization") || "";
+  const [scheme, token] = authorization.split(" ");
+  if (scheme !== "Bearer" || !token || !process.env.JWT_SECRET) {
+    return res
+      .status(401)
+      .json({ success: false, message: "Authentication required" });
+  }
+  try {
+    const payload = jwt.verify(token, process.env.JWT_SECRET);
+    req.userId = payload.id;
+    const user = await USER.findById(payload.id).select("role isActive").lean();
+    if (!user || user.isActive === false)
+      return res
+        .status(401)
+        .json({ success: false, message: "Account unavailable" });
+    req.user = user;
+    next();
+  } catch (error) {
+    if (
+      error?.name === "JsonWebTokenError" ||
+      error?.name === "TokenExpiredError"
+    )
+      return res
+        .status(401)
+        .json({ success: false, message: "Invalid or expired session" });
+    next(error);
+  }
+};
 
-    const token=req.headers['authorization'].split(" ")[1]
-    
+export const authorizeRoles =
+  (...roles) =>
+  async (req, res, next) => {
     try {
-        const jwtResponse=jwt.verify(token,process.env.JWT_SECRET)
-        req.userId=jwtResponse.id
-        // console.log("jwt userid : ",req.userId)
-        // console.log("response",new Date(jwtResponse.iat * 1000).toLocaleString());  //iat stands for time when build the token
-        next()
+      const user = await USER.findById(req.userId)
+        .select("role isActive")
+        .lean();
+      if (!user || user.isActive === false)
+        return res
+          .status(401)
+          .json({ success: false, message: "Account unavailable" });
+      if (!roles.includes(user.role))
+        return res.status(403).json({ success: false, message: "Forbidden" });
+      req.user = user;
+      next();
     } catch (error) {
-        console.log("error in authorization : "+error);
-        res.status(401).json("authorization fail")
+      next(error);
     }
-}
+  };
 
-export default jwtMiddleware
+export default authenticateToken;

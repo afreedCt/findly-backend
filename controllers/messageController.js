@@ -1,10 +1,11 @@
 import MESSAGE from "../Models/messageModel.js";
 
 export const addMessageController = async (req, res) => {
-  console.log(req.body);
   const { title, text, receiverId, type, postId, email, username, profilePic } =
     req.body;
   const senderId = req.userId;
+
+  if (!receiverId || String(receiverId) === String(senderId) || !title?.trim() || !text?.trim() || text.length > 3000) return res.status(422).json({ success: false, message: "Valid message details are required" });
 
   try {
     const msg = await MESSAGE.create({
@@ -14,9 +15,7 @@ export const addMessageController = async (req, res) => {
       text,
       type,
       postId,
-      email,
-      username,
-      profilePic,
+      // Recipient profile fields are never accepted from a sender.
     });
     res
       .status(201)
@@ -53,8 +52,9 @@ export const updateMessageToSeenController = async (req, res) => {
   const { id } = req.params;
   const { status } = req.body;
   try {
-    const updatedMessage = await MESSAGE.findByIdAndUpdate(
-      { _id: id },
+    if (status !== "read") return res.status(422).json({ success: false, message: "Invalid message status" });
+    const updatedMessage = await MESSAGE.findOneAndUpdate(
+      { _id: id, receiverId: req.userId },
       { status },
       { new: true }
     );
@@ -99,6 +99,7 @@ export const addDismissMessageController=async(req,res)=>{
     const userId=req.userId
     // const postId=req.body.postId?req.body.postId:''
     try {
+        if (!req.user?.role || req.user.role !== "admin") return res.status(403).json({ success: false, message: "Forbidden" });
         const msg=await MESSAGE.create({
             receiverId,
             title,

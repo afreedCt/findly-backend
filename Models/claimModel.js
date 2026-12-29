@@ -9,12 +9,12 @@ const claimSchema=new mongoose.Schema({
     //     required:true
     // },
     postId:{
-        type:mongoose.Schema.Types.Mixed,
+        type:mongoose.Schema.Types.ObjectId,
         ref:POST,
         required:true
     },
     claimerId:{
-        type:mongoose.Schema.Types.Mixed,
+        type:mongoose.Schema.Types.ObjectId,
         ref:USER,
         required:true
     },
@@ -24,9 +24,13 @@ const claimSchema=new mongoose.Schema({
     },
     status:{
         type:String,
+        enum:["pending","approved","rejected","cancelled"],
         default:"pending"
     },
+    verificationAnswers: { type: String, maxlength: 3000, select: false },
 },{timestamps:true})
+
+claimSchema.index({ postId: 1, claimerId: 1, status: 1 });
 
 const CLAIM=mongoose.model("claims",claimSchema)
 

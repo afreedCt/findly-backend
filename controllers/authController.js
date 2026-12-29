@@ -10,18 +10,17 @@ export const loginController = async (req, res) => {
   try {
     let user = await USER.findOne({ email });
     if (!user) {
-      return res
-        .status(406)
-        .json({ success: true, message: "Email or password may incorrect" });
+      return res.status(401).json({ success: false, message: "Email or password is incorrect" });
     }
     const isPassword = await bcrypt.compare(password, user.password);
     if (!isPassword) {
-      return res.status(401).json({ success: false, message: "password incorrect" });
+      return res.status(401).json({ success: false, message: "Email or password is incorrect" });
     }
-    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET);
+    if (!user.isActive) return res.status(403).json({ success: false, message: "Account is disabled" });
+    const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: "2h" });
     res
       .status(201)
-      .json({ success: true, message: "successfully logined", user, token });
+      .json({ success: true, message: "successfully logined", user: user.toJSON(), token });
     // }
   } catch (error) {
     res.status(401).json({
@@ -32,7 +31,6 @@ export const loginController = async (req, res) => {
   }
 };
 export const registerController = async (req, res) => {
-  console.log("inside register controller");
   const { username, email, password } = req.body;
   try {
     let user = await USER.findOne({ email });
@@ -44,7 +42,8 @@ export const registerController = async (req, res) => {
     }
 
     const hashedPassword=await bcrypt.hash(password,10)
-    user = await USER.create({username,email,password:hashedPassword});
+    if (!username?.trim() || !/^\S+@\S+\.\S+$/.test(email || "") || typeof password !== "string" || password.length < 10 || password.length > 128) return res.status(422).json({ success: false, message: "Enter a valid name, email, and password of at least 10 characters" });
+    user = await USER.create({username: username.trim(),email: email.toLowerCase().trim(),password:hashedPassword});
     res
       .status(201)
       .json({ success: true, message: "successfully registered", user });
@@ -69,7 +68,7 @@ export const sendOtpController = async (req, res) => {
 
     const otp = otpGenerate();
     const hashedotp = await bcrypt.hash(otp, 10);
-    console.log(otp, hashedotp);
+    await OTP.deleteMany({ email });
     const data = await OTP.create({
       otp: hashedotp,
       email,
@@ -84,7 +83,6 @@ export const sendOtpController = async (req, res) => {
           `,
     };
     await sendEmail(option);
-    console.log(data);
     res.status(201).json({
       success: true,
       message: "otp created and sended to email",
@@ -103,7 +101,6 @@ export const verifyOtpController = async (req, res) => {
   const { username, email, password, otp } = req.body;
   try {
     const otpReport = await OTP.findOne({ email });
-    console.log(otpReport);
     if (!otpReport) {
       return res.status(401).json({ success: false, message: "otp not found" });
     }
@@ -148,7 +145,8 @@ export const googleController = async (req, res) => {
     });
 
     const payload = ticket.getPayload();
-    const { sub: googleId, email, name, picture } = payload;
+    const { sub: googleId, email, name, picture, email_verified: emailVerified } = payload;
+    if (!emailVerified) return res.status(401).json({ error: "Verified Google email required" });
 
     let user = await USER.findOne({ googleId });
     if (!user) {
@@ -162,11 +160,11 @@ export const googleController = async (req, res) => {
       console.log("user created");
     }
 
-    console.log(user);
+    if (!user.isActive) return res.status(403).json({ error: "Account is disabled" });
     const appToken = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
       expiresIn: "7d",
     });
-    res.json({ appToken, user });
+    res.json({ appToken, user: user.toJSON() });
   } catch (err) {
     console.log("error in google login : ", err);
     res.status(401).json({ error: "Invalid Google token" });
